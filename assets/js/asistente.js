@@ -79,9 +79,6 @@ export const CAMPOS_PROPUESTA = [
   { clave: 'fecha_limite', etiqueta: '⏳ Límite', campo: 'tarea_fecha_limite', tipo: 'fecha' },
   { clave: 'urgente', etiqueta: '❗ Urgente', campo: 'tarea_urgente', tipo: 'booleano' },
 ];
-/** La meta solo aparece en las propuestas que la traen (planilla puente): el chat no la usa y su tarjeta queda igual. */
-const CAMPO_META = { clave: 'meta', etiqueta: '🎯 Meta', campo: 'meta_id', tipo: 'meta' };
-const camposPara = (cambios) => (cambios && cambios.meta !== undefined ? [...CAMPOS_PROPUESTA, CAMPO_META] : CAMPOS_PROPUESTA);
 
 /** Normaliza una fecha del modelo a `YYYY-MM-DD` o `YYYY-MM-DDTHH:MM`; `null` si no tiene un formato válido. */
 export function normalizarFechaPropuesta(texto) {
@@ -153,15 +150,6 @@ function leerValorDelModelo(def, bruto, avisos) {
       return undefined;
     }
     return id;
-  }
-  if (def.tipo === 'meta') {
-    if (bruto === '') return '';
-    const iguales = (estado.metas || []).filter((m) => normalizarTexto(m.meta_nombre) === normalizarTexto(bruto));
-    if (iguales.length !== 1) {
-      avisos.push(`No encontré la meta «${bruto}»: elegila a mano si querés.`);
-      return undefined;
-    }
-    return iguales[0].meta_id;
   }
   return String(bruto);
 }
@@ -293,9 +281,9 @@ function ejecutarListarCategorias() {
   return { categorias: arbolCategorias(lista).map(({ categoria }) => caminoCategoria(categoria, lista)) };
 }
 
-export function construirPropuestaCrear(entrada) {
+function construirPropuestaCrear(entrada) {
   const p = nuevaPropuesta('crear', null, entrada.motivo);
-  p.campos = camposPara(entrada).map((def) => {
+  p.campos = CAMPOS_PROPUESTA.map((def) => {
     const dado = leerValorDelModelo(def, entrada[def.clave], p.avisos);
     const vacio = def.tipo === 'booleano' ? false : def.tipo === 'numero' ? 15 : '';
     return { def, antes: def.tipo === 'booleano' ? false : def.tipo === 'numero' ? 0 : '', despues: dado === undefined ? vacio : dado };
@@ -304,22 +292,22 @@ export function construirPropuestaCrear(entrada) {
   return p;
 }
 
-export function construirPropuestaEditar(entrada) {
+function construirPropuestaEditar(entrada) {
   const tarea = (estado.tareas || []).find((t) => t.tarea_id === entrada.tarea_id);
   if (!tarea) return { error: `No existe ninguna tarea con tarea_id «${entrada.tarea_id}». Usá buscar_tareas.` };
   if (tarea.tarea_estado === 'completada') return { error: 'Esa tarea ya está completada: no se edita.' };
   const p = nuevaPropuesta('editar', tarea, entrada.motivo);
   const cambios = entrada.cambios && typeof entrada.cambios === 'object' ? entrada.cambios : {};
-  p.campos = camposPara(cambios).map((def) => {
+  p.campos = CAMPOS_PROPUESTA.map((def) => {
     const antes = valorActual(tarea, def);
     const dado = leerValorDelModelo(def, cambios[def.clave], p.avisos);
     return { def, antes, despues: dado === undefined ? antes : dado };
   });
-  if (!p.campos.some((c) => c.despues !== c.antes)) return { error: ['La propuesta no cambia nada de la tarea.', ...p.avisos].join(' ') };
+  if (!p.campos.some((c) => c.despues !== c.antes)) return { error: 'La propuesta no cambia nada de la tarea.' };
   return p;
 }
 
-export function construirPropuestaSimple(tipo, entrada) {
+function construirPropuestaSimple(tipo, entrada) {
   const tarea = (estado.tareas || []).find((t) => t.tarea_id === entrada.tarea_id);
   if (!tarea) return { error: `No existe ninguna tarea con tarea_id «${entrada.tarea_id}». Usá buscar_tareas.` };
   if (tipo === 'completar') {
@@ -359,7 +347,6 @@ export async function aplicarPropuesta(p) {
       tarea_fecha_fija: tieneHora(sugerida),
       tarea_fecha_limite: limiteGuardable,
       tarea_urgente: !!v.tarea_urgente,
-      meta_id: v.meta_id || null,
       tarea_carga_completa: true, // la revisó la persona al aprobarla: no hace falta «completar carga»
     });
     estado.tareas.push(nueva);
@@ -381,8 +368,6 @@ export async function aplicarPropuesta(p) {
       const c = cambio(clave);
       if (c) tarea[campo] = clave === 'categoria' ? c.despues || null : clave === 'duracion_min' ? Number(c.despues) || 15 : c.despues;
     });
-    const meta = cambio('meta');
-    if (meta) tarea.meta_id = meta.despues || null;
     const limite = cambio('fecha_limite');
     if (limite) tarea.tarea_fecha_limite = aGuardable(limite.despues);
     const sugerida = cambio('fecha_sugerida');
